@@ -1,6 +1,5 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from typing import List, Optional
 import PyPDF2
 import io
@@ -20,68 +19,53 @@ app.add_middleware(
 )
 
 # Models
-class JobDescription(BaseModel):
-    title: str
-    company: str
-    description: str
-    requirements: List[str]
-    skills: List[str]
-    experience: Optional[str] = None
+class JobDescription:
+    def __init__(self, id: str, title: str, company: str, description: str, requirements: List[str], skills: List[str], experience_level: Optional[str] = None):
+        self.id = id
+        self.title = title
+        self.company = company
+        self.description = description
+        self.requirements = requirements
+        self.skills = skills
+        self.experience_level = experience_level
 
-class AnalysisResult(BaseModel):
-    score: float
-    matched_skills: List[str]
-    missing_skills: List[str]
-    recommendations: List[str]
-    experience_match: bool
-    keyword_density: dict
-    sections_found: dict
-
-class JobMatch(BaseModel):
-    job_id: str
-    job_title: str
-    company: str
-    score: float
-    matched_skills: List[str]
-    fit_summary: str
+class AnalysisResult:
+    def __init__(self, id: str, timestamp: datetime, overall_score: float, skill_matches: List[str], missing_skills: List[str], recommendations: List[str]):
+        self.id = id
+        self.timestamp = timestamp
+        self.overall_score = overall_score
+        self.skill_matches = skill_matches
+        self.missing_skills = missing_skills
+        self.recommendations = recommendations
 
 # In-memory storage (replace with database in production)
 jobs_db = [
     {
         "id": "1",
-        "title": "Senior Full Stack Developer",
-        "company": "TechCorp Inc.",
-        "description": "We are looking for an experienced full stack developer...",
-        "requirements": ["5+ years experience", "React", "Node.js", "Python", "AWS"],
-        "skills": ["React", "Node.js", "Python", "FastAPI", "AWS", "Docker", "MongoDB"],
-        "experience": "5+ years"
+        "title": "Senior Software Engineer",
+        "company": "Tech Corp",
+        "description": "We are looking for a Senior Software Engineer with experience in modern web technologies...",
+        "requirements": ["5+ years of experience", "Bachelor's degree in Computer Science"],
+        "skills": ["Python", "JavaScript", "React", "AWS", "Docker"],
+        "experience_level": "Senior"
     },
     {
-        "id": "2",
-        "title": "Frontend Developer",
-        "company": "StartupXYZ",
-        "description": "Join our team as a frontend developer...",
-        "requirements": ["3+ years experience", "React", "TypeScript", "CSS"],
-        "skills": ["React", "TypeScript", "JavaScript", "CSS", "Tailwind", "Next.js"],
-        "experience": "3+ years"
+        "id": "2", 
+        "title": "Data Scientist",
+        "company": "AI Analytics",
+        "description": "Join our data science team to build cutting-edge machine learning models...",
+        "requirements": ["3+ years of experience", "Master's degree in relevant field"],
+        "skills": ["Python", "Machine Learning", "TensorFlow", "SQL", "Statistics"],
+        "experience_level": "Mid-level"
     },
     {
         "id": "3",
-        "title": "Data Scientist",
-        "company": "DataAnalytics Co.",
-        "description": "Seeking a data scientist with ML expertise...",
-        "requirements": ["Machine Learning", "Python", "TensorFlow", "Statistics"],
-        "skills": ["Python", "TensorFlow", "PyTorch", "Pandas", "NumPy", "SQL", "Scikit-learn"],
-        "experience": "2+ years"
-    },
-    {
-        "id": "4",
-        "title": "DevOps Engineer",
-        "company": "CloudTech Solutions",
-        "description": "Looking for a DevOps engineer to manage our infrastructure...",
-        "requirements": ["Kubernetes", "Docker", "CI/CD", "AWS or Azure"],
-        "skills": ["Kubernetes", "Docker", "Jenkins", "AWS", "Terraform", "Linux", "Python"],
-        "experience": "4+ years"
+        "title": "Frontend Developer",
+        "company": "Web Solutions",
+        "description": "Looking for a creative frontend developer to build amazing user interfaces...",
+        "requirements": ["2+ years of experience", "Strong portfolio"],
+        "skills": ["JavaScript", "React", "Vue", "CSS", "HTML"],
+        "experience_level": "Mid-level"
     }
 ]
 
@@ -90,206 +74,216 @@ def extract_text_from_pdf(file_content: bytes) -> str:
     try:
         pdf_file = io.BytesIO(file_content)
         pdf_reader = PyPDF2.PdfReader(pdf_file)
-        text = ""
-        for page in pdf_reader.pages:
-            text += page.extract_text()
-        return text
+        
+        text_content = ""
+        for page_num in range(len(pdf_reader.pages)):
+            page = pdf_reader.pages[page_num]
+            text_content += page.extract_text() + "\n"
+        
+        return text_content
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Error reading PDF: {str(e)}")
+        raise HTTPException(status_code=400, detail=f"Failed to extract text from PDF: {str(e)}")
 
-def analyze_resume(resume_text: str, job: dict) -> dict:
-    """Analyze resume against job requirements"""
-    resume_lower = resume_text.lower()
+def extract_skills_simple(text: str) -> List[str]:
+    """Simple skill extraction using keyword matching"""
+    # Common tech skills
+    tech_skills = [
+        "python", "java", "javascript", "react", "node.js", "angular", "vue",
+        "django", "flask", "fastapi", "spring", ".net", "php", "ruby",
+        "sql", "mysql", "postgresql", "mongodb", "redis", "elasticsearch",
+        "aws", "azure", "gcp", "docker", "kubernetes", "terraform", "ansible",
+        "machine learning", "deep learning", "ai", "data science", "nlp",
+        "git", "github", "gitlab", "jira", "confluence", "slack",
+        "html", "css", "typescript", "webpack", "babel", "eslint"
+    ]
     
-    # Extract skills from resume
-    matched_skills = []
-    missing_skills = []
+    found_skills = []
+    text_lower = text.lower()
     
-    for skill in job["skills"]:
-        if skill.lower() in resume_lower:
-            matched_skills.append(skill)
-        else:
-            missing_skills.append(skill)
+    for skill in tech_skills:
+        if skill in text_lower:
+            found_skills.append(skill)
     
-    # Calculate base score
-    skills_score = (len(matched_skills) / len(job["skills"])) * 100 if job["skills"] else 0
+    return found_skills
+
+def calculate_simple_score(resume_skills: List[str], job_skills: List[str]) -> float:
+    """Calculate simple skill matching score"""
+    if not job_skills:
+        return 50.0  # Default score if no job skills specified
     
-    # Check for common resume sections
-    sections_found = {
-        "experience": bool(re.search(r'(experience|work history|employment)', resume_lower)),
-        "education": bool(re.search(r'(education|degree|university|college)', resume_lower)),
-        "skills": bool(re.search(r'(skills|technologies|technical skills)', resume_lower)),
-        "projects": bool(re.search(r'(projects|portfolio)', resume_lower))
-    }
+    resume_skills_lower = [skill.lower() for skill in resume_skills]
+    job_skills_lower = [skill.lower() for skill in job_skills]
     
-    # Calculate keyword density
-    keywords = job["requirements"] + job["skills"]
-    keyword_density = {}
-    for keyword in keywords:
-        count = len(re.findall(r'\b' + re.escape(keyword.lower()) + r'\b', resume_lower))
-        if count > 0:
-            keyword_density[keyword] = count
+    matched_skills = set(resume_skills_lower) & set(job_skills_lower)
+    score = (len(matched_skills) / len(job_skills_lower)) * 100
     
-    # Experience matching (simple heuristic)
-    experience_match = True
-    if job.get("experience"):
-        years_match = re.search(r'(\d+)\+?\s*years?', job["experience"])
-        if years_match:
-            required_years = int(years_match.group(1))
-            # Look for years in resume
-            resume_years = re.findall(r'(\d+)\+?\s*years?', resume_lower)
-            if resume_years:
-                max_years = max([int(re.search(r'(\d+)', y).group(1)) for y in resume_years])
-                experience_match = max_years >= required_years
-            else:
-                experience_match = False
-    
-    # Adjust score based on various factors
-    final_score = skills_score
-    if sections_found["experience"]:
-        final_score += 5
-    if sections_found["education"]:
-        final_score += 5
-    if experience_match:
-        final_score += 10
-    
-    # Cap at 100
-    final_score = min(final_score, 100)
-    
-    # Generate recommendations
+    return round(score, 2)
+
+def generate_recommendations(resume_skills: List[str], job_skills: List[str]) -> List[str]:
+    """Generate simple recommendations"""
     recommendations = []
+    
+    resume_skills_lower = [skill.lower() for skill in resume_skills]
+    job_skills_lower = [skill.lower() for skill in job_skills]
+    
+    missing_skills = set(job_skills_lower) - set(resume_skills_lower)
+    
     if missing_skills:
-        recommendations.append(f"Consider adding these skills to strengthen your profile: {', '.join(missing_skills[:3])}")
-    if not sections_found["projects"]:
-        recommendations.append("Add a projects section to showcase your practical experience")
-    if len(keyword_density) < len(keywords) * 0.5:
-        recommendations.append("Include more relevant keywords from the job description in your resume")
-    if not experience_match:
-        recommendations.append("Highlight your relevant experience more prominently")
+        recommendations.append(f"Consider learning: {', '.join(list(missing_skills)[:3])}")
     
-    return {
-        "score": round(final_score, 2),
-        "matched_skills": matched_skills,
-        "missing_skills": missing_skills,
-        "recommendations": recommendations,
-        "experience_match": experience_match,
-        "keyword_density": keyword_density,
-        "sections_found": sections_found
-    }
+    if len(resume_skills) < 5:
+        recommendations.append("Add more specific technical skills to your resume")
+    
+    if not recommendations:
+        recommendations.append("Your skills align well with the job requirements")
+    
+    return recommendations
 
-@app.get("/")
-def read_root():
-    return {"message": "FitScore API is running", "version": "1.0.0"}
+@app.get("/api/v1/health")
+async def health_check():
+    """Health check endpoint"""
+    return {"status": "healthy", "timestamp": datetime.now()}
 
-@app.post("/api/analyze", response_model=AnalysisResult)
-async def analyze_resume_endpoint(
-    file: UploadFile = File(...),
-    job_id: Optional[str] = None
-):
-    """Analyze resume against a specific job or general analysis"""
-    
-    # Read file
-    content = await file.read()
-    
-    # Extract text based on file type
-    if file.filename.endswith('.pdf'):
-        resume_text = extract_text_from_pdf(content)
-    elif file.filename.endswith('.txt'):
-        resume_text = content.decode('utf-8')
-    else:
-        raise HTTPException(status_code=400, detail="Only PDF and TXT files are supported")
-    
-    if not resume_text.strip():
-        raise HTTPException(status_code=400, detail="Could not extract text from file")
-    
-    # Get job or use default analysis
-    if job_id:
-        job = next((j for j in jobs_db if j["id"] == job_id), None)
-        if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
-    else:
-        # Use first job as default for general analysis
-        job = jobs_db[0]
-    
-    # Analyze
-    result = analyze_resume(resume_text, job)
-    
-    return AnalysisResult(**result)
+@app.get("/api/v1/jobs")
+async def get_jobs():
+    """Get all available job listings"""
+    return {"jobs": jobs_db}
 
-@app.post("/api/match-jobs")
-async def match_jobs_endpoint(file: UploadFile = File(...)):
-    """Match resume against all available jobs"""
-    
-    # Read file
-    content = await file.read()
-    
-    # Extract text
-    if file.filename.endswith('.pdf'):
-        resume_text = extract_text_from_pdf(content)
-    elif file.filename.endswith('.txt'):
-        resume_text = content.decode('utf-8')
-    else:
-        raise HTTPException(status_code=400, detail="Only PDF and TXT files are supported")
-    
-    if not resume_text.strip():
-        raise HTTPException(status_code=400, detail="Could not extract text from file")
-    
-    # Analyze against all jobs
-    matches = []
-    for job in jobs_db:
-        analysis = analyze_resume(resume_text, job)
-        
-        # Generate fit summary
-        if analysis["score"] >= 80:
-            fit_summary = "Excellent match! You meet most requirements."
-        elif analysis["score"] >= 60:
-            fit_summary = "Good match. Consider strengthening a few areas."
-        elif analysis["score"] >= 40:
-            fit_summary = "Moderate match. Some skill gaps to address."
-        else:
-            fit_summary = "Limited match. Significant skill development needed."
-        
-        matches.append({
-            "job_id": job["id"],
-            "job_title": job["title"],
-            "company": job["company"],
-            "score": analysis["score"],
-            "matched_skills": analysis["matched_skills"],
-            "fit_summary": fit_summary
-        })
-    
-    # Sort by score
-    matches.sort(key=lambda x: x["score"], reverse=True)
-    
-    return {"matches": matches, "total": len(matches)}
-
-@app.get("/api/jobs")
-def get_jobs():
-    """Get all available jobs"""
-    return {"jobs": jobs_db, "total": len(jobs_db)}
-
-@app.get("/api/jobs/{job_id}")
-def get_job(job_id: str):
-    """Get specific job details"""
-    job = next((j for j in jobs_db if j["id"] == job_id), None)
+@app.get("/api/v1/jobs/{job_id}")
+async def get_job(job_id: str):
+    """Get specific job by ID"""
+    job = next((job for job in jobs_db if job["id"] == job_id), None)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
 
-@app.post("/api/jobs")
-def create_job(job: JobDescription):
-    """Create a new job posting"""
-    new_job = {
-        "id": str(len(jobs_db) + 1),
-        "title": job.title,
-        "company": job.company,
-        "description": job.description,
-        "requirements": job.requirements,
-        "skills": job.skills,
-        "experience": job.experience
-    }
-    jobs_db.append(new_job)
-    return {"message": "Job created successfully", "job": new_job}
+@app.post("/api/v1/analyze")
+async def analyze_resume(
+    file: UploadFile = File(...),
+    job_id: Optional[str] = None,
+    analysis_type: Optional[str] = "general"
+):
+    """
+    Analyze uploaded resume (simplified version without AI)
+    """
+    try:
+        # Validate file
+        if not file.filename:
+            raise HTTPException(status_code=400, detail="No file provided")
+        
+        if not file.filename.endswith('.pdf'):
+            raise HTTPException(status_code=400, detail="Only PDF files are supported")
+        
+        # Read file content
+        file_content = await file.read()
+        if len(file_content) > 10 * 1024 * 1024:  # 10MB limit
+            raise HTTPException(status_code=400, detail="File too large (max 10MB)")
+        
+        # Extract text from PDF
+        resume_text = extract_text_from_pdf(file_content)
+        
+        # Extract skills
+        resume_skills = extract_skills_simple(resume_text)
+        
+        # Get job details if specified
+        job_skills = []
+        if job_id:
+            job = next((job for job in jobs_db if job["id"] == job_id), None)
+            if not job:
+                raise HTTPException(status_code=404, detail="Job not found")
+            job_skills = job["skills"]
+        else:
+            # Use all job skills for general analysis
+            for job in jobs_db:
+                job_skills.extend(job["skills"])
+        
+        # Calculate score
+        score = calculate_simple_score(resume_skills, job_skills)
+        
+        # Generate recommendations
+        recommendations = generate_recommendations(resume_skills, job_skills)
+        
+        # Find missing skills
+        resume_skills_lower = [skill.lower() for skill in resume_skills]
+        job_skills_lower = [skill.lower() for skill in job_skills]
+        missing_skills = list(set(job_skills_lower) - set(resume_skills_lower))
+        
+        # Create analysis result
+        analysis_result = {
+            "id": f"analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
+            "timestamp": datetime.now().isoformat(),
+            "overall_score": score,
+            "skill_matches": resume_skills,
+            "missing_skills": missing_skills,
+            "recommendations": recommendations,
+            "analysis_type": analysis_type
+        }
+        
+        return analysis_result
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
+
+@app.post("/api/v1/match-jobs")
+async def match_resume_with_jobs(file: UploadFile = File(...)):
+    """
+    Match uploaded resume with all available jobs
+    """
+    try:
+        # Extract text and skills
+        file_content = await file.read()
+        resume_text = extract_text_from_pdf(file_content)
+        resume_skills = extract_skills_simple(resume_text)
+        
+        # Match with each job
+        job_matches = []
+        
+        for job in jobs_db:
+            job_skills = job["skills"]
+            score = calculate_simple_score(resume_skills, job_skills)
+            
+            # Calculate skill match percentage
+            resume_skills_lower = [skill.lower() for skill in resume_skills]
+            job_skills_lower = [skill.lower() for skill in job_skills]
+            matched_skills = set(resume_skills_lower) & set(job_skills_lower)
+            skill_match_percentage = (len(matched_skills) / len(job_skills_lower)) * 100 if job_skills_lower else 0
+            
+            # Generate fit summary
+            if score >= 80:
+                fit_summary = f"Excellent match! Strong alignment with {len(matched_skills)} key skills."
+            elif score >= 60:
+                fit_summary = f"Good match with {len(matched_skills)} relevant skills. Consider highlighting more experience."
+            elif score >= 40:
+                fit_summary = f"Moderate match. Some skills align but could be strengthened."
+            else:
+                fit_summary = f"Limited match. Significant skills and experience gaps identified."
+            
+            job_matches.append({
+                "job_id": job["id"],
+                "job_title": job["title"],
+                "company": job["company"],
+                "score": round(score, 2),
+                "skill_match_percentage": round(skill_match_percentage, 2),
+                "semantic_similarity": round(score, 2),  # Using same score for simplicity
+                "matched_skills": list(matched_skills),
+                "fit_summary": fit_summary
+            })
+        
+        # Sort by score (descending)
+        job_matches.sort(key=lambda x: x["score"], reverse=True)
+        
+        return {"matches": job_matches}
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Job matching failed: {str(e)}")
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(
+        "main:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=True,
+        log_level="info"
+    )
